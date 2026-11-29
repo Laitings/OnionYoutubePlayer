@@ -98,7 +98,8 @@ def api_error(exc: Exception, account_level: bool = False) -> HTTPException:
     """Only a failure of an account-wide request means the login is bad. A single playlist can fail
     for its own reasons (removed, podcast, no access), and must not send you back to the login screen."""
     msg = str(exc)
-    if account_level and (any(code in msg for code in ("401", "403")) or "authentication" in msg.lower()):
+    logged_out_page = "singleColumnBrowseResultsRenderer" in msg   # YouTube's answer to a request it sees as signed out
+    if account_level and (any(code in msg for code in ("401", "403")) or "authentication" in msg.lower() or logged_out_page):
         return HTTPException(401, "YouTube Music rejected the saved login. Paste fresh headers.")
     return HTTPException(502, msg[:300] or exc.__class__.__name__)
 
@@ -513,7 +514,7 @@ def setup(body: SetupBody):
     _yt = None
     try:
         with _yt_lock:
-            get_yt().get_library_playlists(limit=1)
+            get_yt().get_account_info()   # fails when YouTube treats the request as signed out
     except Exception as exc:
         AUTH_FILE.unlink(missing_ok=True)
         _yt = None
@@ -597,7 +598,7 @@ def playlist(pid: str, refresh: int = 0, full: int = 0):
     except HTTPException:
         raise
     except Exception as exc:
-        raise api_error(exc)
+        raise api_error(exc, account_level=(pid == "LM"))
     write_cache(pid, data)
     return {**data, "cached": False}
 
